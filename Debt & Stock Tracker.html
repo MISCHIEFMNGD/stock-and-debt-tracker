@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Debt &amp; Stock Tracker</title>
+    <style>
+    body { font-family: Arial, sans-serif; margin: 20px; }
+    h1 { text-align: center; }
+    .section { margin-bottom: 30px; }
+    .summary table, .ledger table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+    .summary td, .summary th, .ledger td, .ledger th { border: 1px solid #ddd; padding: 8px; }
+    .summary th { background: #f0f0f0; }
+    .ledger th { background: #f8f8f8; }
+    .form-group { margin-bottom: 10px; }
+    .form-group label { display: block; margin-bottom: 4px; }
+    .form-group input[type="text"], .form-group input[type="number"], .form-group input[type="date"] { width: 100%; padding: 5px; box-sizing: border-box; }
+    .ingredient-item { border: 1px solid #ddd; padding: 10px; margin-bottom: 10px; }
+    button { padding: 8px 12px; margin-right: 6px; }
+    </style>
+</head>
+<body>
+    <h1>Debt &amp; Stock Tracker</h1>
+    <div class="section">
+      <h2>Starting Debt</h2>
+      <input id="startingDebtInput" type="number" step="0.01" placeholder="Enter starting debt">
+      <button onclick="updateStartingDebt()">Update</button>
+    </div>
+    <div class="section summary">
+      <h2>Summary</h2>
+      <table>
+        <tbody>
+          <tr><th>Starting Debt</th><td id="sumStartingDebt"></td></tr>
+          <tr><th>Total Paid</th><td id="sumTotalPaid"></td></tr>
+          <tr><th>Stock Spend</th><td id="sumStockSpend"></td></tr>
+          <tr><th>Net to Debt</th><td id="sumNetToDebt"></td></tr>
+          <tr><th>Remaining Debt</th><td id="sumRemainingDebt"></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="section">
+      <h2 id="entryFormTitle">Add Entry</h2>
+      <div class="form-group">
+        <label>Type</label>
+        <select id="entryType" onchange="onTypeChange()">
+          <option value="cashTransfer">Cash Transfer</option>
+          <option value="ingredientPurchase">Ingredient Purchase</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>Date</label>
+        <input id="entryDate" type="date">
+      </div>
+      <div id="cashFields">
+        <div class="form-group">
+          <label>Amount</label>
+          <input id="cashAmount" type="number" step="0.01">
+        </div>
+      </div>
+      <div id="ingredientFields" style="display:none;">
+        <div id="ingredientItems"></div>
+        <button type="button" onclick="addIngredientItem()">Add Ingredient</button>
+      </div>
+      <div class="form-group">
+        <label>Notes</label>
+        <input id="entryNotes" type="text">
+      </div>
+      <button onclick="saveEntry()">Save</button>
+      <button onclick="resetForm()">Reset</button>
+    </div>
+    <div class="section ledger">
+      <h2>Ledger</h2>
+      <table>
+        <thead>
+          <tr><th>Date</th><th>Type</th><th>Description</th><th>Amount</th><th>Actions</th></tr>
+        </thead>
+        <tbody id="ledgerBody"></tbody>
+      </table>
+    </div>
+    <script>
+    let entries = [];
+    let startingDebt = 0;
+    let editingIndex = -1;
+
+    function loadData() {
+        const storedDebt = localStorage.getItem('startingDebt');
+        if (storedDebt !== null) {
+            startingDebt = parseFloat(storedDebt);
+            document.getElementById('startingDebtInput').value = startingDebt.toFixed(2);
+        }
+        const storedEntries = localStorage.getItem('entries');
+        if (storedEntries) {
+            entries = JSON.parse(storedEntries);
+        }
+        updateSummary();
+        renderLedger();
+    }
+
+    function saveData() {
+        localStorage.setItem('startingDebt', startingDebt);
+        localStorage.setItem('entries', JSON.stringify(entries));
+        updateSummary();
+        renderLedger();
+    }
+
+    function updateStartingDebt() {
+        const val = parseFloat(document.getElementById('startingDebtInput').value);
+        startingDebt = isNaN(val) ? 0 : val;
+        saveData();
+    }
+
+    function updateSummary() {
+        let totalPaid = 0;
+        let totalStock = 0;
+        entries.forEach(e => {
+            if (e.type === 'cashTransfer') totalPaid += e.cashAmount;
+            if (e.type === 'ingredientPurchase') totalStock += (e.grams * e.pricePerGram);
+        });
+        const netToDebt = totalPaid - totalStock;
+        const remainingDebt = startingDebt - netToDebt;
+        document.getElementById('sumStartingDebt').textContent = startingDebt.toFixed(2);
+        document.getElementById('sumTotalPaid').textContent = totalPaid.toFixed(2);
+        document.getElementById('sumStockSpend').textContent = totalStock.toFixed(2);
+        document.getElementById('sumNetToDebt').textContent = netToDebt.toFixed(2);
+        document.getElementById('sumRemainingDebt').textContent = remainingDebt.toFixed(2);
+    }
+
+    function onTypeChange() {
+        const type = document.getElementById('entryType').value;
+        document.getElementById('cashFields').style.display = (type === 'cashTransfer') ? 'block' : 'none';
+        document.getElementById('ingredientFields').style.display = (type === 'ingredientPurchase') ? 'block' : 'none';
+    }
+
+    function addIngredientItem(name='', grams='', price='') {
+        const container = document.createElement('div');
+        container.className = 'ingredient-item';
+        container.innerHTML = `
+            <div class="form-group"><label>Name</label><input type="text" value="${name}" class="item-name"></div>
+            <div class="form-group"><label>Grams</label><input type="number" step="0.01" value="${grams}" class="item-grams"></div>
+            <div class="form-group"><label>Price per gram</label><input type="number" step="0.0001" value="${price}" class="item-price"></div>
+            <button type="button" onclick="removeIngredientItem(this)">Remove</button>
+        `;
+        document.getElementById('ingredientItems').appendChild(container);
+    }
+
+    function removeIngredientItem(button) {
+        const item = button.parentElement;
+        item.parentElement.removeChild(item);
+    }
+
+    function resetForm() {
+        editingIndex = -1;
+        document.getElementById('entryFormTitle').textContent = 'Add Entry';
+        document.getElementById('entryType').value = 'cashTransfer';
+        document.getElementById('entryDate').value = '';
+        document.getElementById('cashAmount').value = '';
+        document.getElementById('entryNotes').value = '';
+        document.getElementById('ingredientItems').innerHTML = '';
+        addIngredientItem();
+        onTypeChange();
+    }
+
+    function saveEntry() {
+        const type = document.getElementById('entryType').value;
+        const dateInput = document.getElementById('entryDate').value;
+        const date = dateInput || new Date().toISOString().split('T')[0];
+        const notes = document.getElementById('entryNotes').value.trim();
+        if (type === 'cashTransfer') {
+            const amount = parseFloat(document.getElementById('cashAmount').value);
+            if (isNaN(amount)) {
+                alert('Please enter a valid amount');
+                return;
+            }
+            const entry = { id: Date.now(), date, type, cashAmount: amount, notes };
+            if (editingIndex >= 0) {
+                entries[editingIndex] = Object.assign(entries[editingIndex], entry);
+            } else {
+                entries.unshift(entry);
+            }
+        } else {
+            const itemsContainer = document.getElementById('ingredientItems');
+            const items = itemsContainer.querySelectorAll('.ingredient-item');
+            let newEntries = [];
+            for (let item of items) {
+                const name = item.querySelector('.item-name').value.trim() || 'Ingredient';
+                const gramsVal = parseFloat(item.querySelector('.item-grams').value);
+                const priceVal = parseFloat(item.querySelector('.item-price').value);
+                if (isNaN(gramsVal) || isNaN(priceVal)) {
+                    alert('Please enter valid grams and price for all items');
+                    return;
+                }
+                newEntries.push({ id: Date.now() + Math.random(), date, type, ingredientName: name, grams: gramsVal, pricePerGram: priceVal, notes });
+            }
+            if (editingIndex >= 0) {
+                entries.splice(editingIndex, 1, ...newEntries);
+            } else {
+                entries = newEntries.concat(entries);
+            }
+        }
+        saveData();
+        resetForm();
+    }
+
+    function renderLedger() {
+        const tbody = document.getElementById('ledgerBody');
+        tbody.innerHTML = '';
+        entries.forEach((e, index) => {
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td>${e.date}</td>
+                <td>${e.type === 'cashTransfer' ? 'Cash Transfer' : 'Ingredient Purchase'}</td>
+                <td>${e.type === 'cashTransfer' ? ('Paid: ' + e.cashAmount.toFixed(2)) : (e.ingredientName + ' • ' + e.grams.toFixed(2) + 'g × ' + e.pricePerGram.toFixed(4))}</td>
+                <td>${e.type === 'cashTransfer' ? e.cashAmount.toFixed(2) : (e.grams * e.pricePerGram).toFixed(2)}</td>
+                <td>
+                    <button onclick="editEntry(${index})">Edit</button>
+                    <button onclick="deleteEntry(${index})">Delete</button>
+                </td>
+            `;
+            tbody.appendChild(tr);
+        });
+    }
+
+    function editEntry(index) {
+        const entry = entries[index];
+        editingIndex = index;
+        document.getElementById('entryFormTitle').textContent = 'Edit Entry';
+        document.getElementById('entryType').value = entry.type;
+        document.getElementById('entryDate').value = entry.date;
+        document.getElementById('entryNotes').value = entry.notes || '';
+        if (entry.type === 'cashTransfer') {
+            document.getElementById('cashAmount').value = entry.cashAmount;
+            onTypeChange();
+        } else {
+            document.getElementById('ingredientItems').innerHTML = '';
+            addIngredientItem(entry.ingredientName, entry.grams, entry.pricePerGram);
+            onTypeChange();
+        }
+    }
+
+    function deleteEntry(index) {
+        if (confirm('Delete this entry?')) {
+            entries.splice(index, 1);
+            saveData();
+        }
+    }
+
+    window.onload = function() {
+        addIngredientItem();
+        loadData();
+    }
+    </script>
+</body>
+</html>
